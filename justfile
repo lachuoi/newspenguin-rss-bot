@@ -26,6 +26,7 @@ run flags="":
     @wasmtime run \
         --dir . \
         -S http \
+        -S cli-exit-with-code=y \
         -S inherit-network=y \
         -S allow-ip-name-lookup=y \
         -S inherit-env=y \
