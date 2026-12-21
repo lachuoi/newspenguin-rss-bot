@@ -207,13 +207,17 @@ async fn showme(
                 // Link already posted, skip
                 continue;
             }
+            Ok(false) => {}
             Err(e) => {
-                eprintln!(
-                    "Warning: Failed to check KV for link {}: {:?}",
-                    link, e
-                );
+                if dry_run {
+                    eprintln!(
+                        "Warning: Failed to check KV for link {}: {:?}",
+                        link, e
+                    );
+                } else {
+                    return Err(e);
+                }
             }
-            _ => {}
         }
 
         let title = i.title.clone().unwrap_or_default();
@@ -254,6 +258,11 @@ async fn magic(dry_run: bool) -> Result<()> {
         .unwrap_or(0);
     println!("Running for app_id: {}", app_id);
 
+    if !dry_run {
+        db::ensure_configured()?;
+        db::init().await?;
+    }
+
     let rss_url = env::var("NEWSPENGUIN_RSS_URI").unwrap_or_else(|_| {
         "https://www.newspenguin.com/rss/allArticle.xml".to_string()
     });
@@ -266,11 +275,15 @@ async fn magic(dry_run: bool) -> Result<()> {
     let saved_date = match saved_date_result {
         Ok(val) => val,
         Err(e) => {
-            eprintln!(
-                "Warning: Failed to retrieve saved date from DB: {:?}",
-                e
-            );
-            None
+            if dry_run {
+                eprintln!(
+                    "Warning: Failed to retrieve saved date from DB: {:?}",
+                    e
+                );
+                None
+            } else {
+                return Err(e);
+            }
         }
     };
     println!("Retrieved saved date from DB: {:?}", saved_date);

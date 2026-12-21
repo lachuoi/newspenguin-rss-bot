@@ -9,10 +9,9 @@
 use crate::wasi_http::http_request;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::env;
-use std::fs;
 use wasi as bindings;
 
 #[derive(Serialize)]
@@ -29,10 +28,7 @@ struct JsonRpcResponse {
     error: Option<serde_json::Value>,
 }
 
-async fn call_rpc(
-    method: &str,
-    params: serde_json::Value,
-) -> Result<serde_json::Value> {
+fn rpc_config() -> Result<(String, String, i64)> {
     let endpoint = env::var("RPC_ENDPOINT")
         .map_err(|_| anyhow::anyhow!("RPC_ENDPOINT not set"))?;
     let token = env::var("LACHUOI_TOKEN")
@@ -40,6 +36,145 @@ async fn call_rpc(
     let app_id = env::var("APP_ID")
         .map_err(|_| anyhow::anyhow!("APP_ID not set"))?
         .parse::<i64>()?;
+    Ok((endpoint, token, app_id))
+}
+
+fn use_turso() -> bool {
+    env::var("TURSO_DATABASE_URL")
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false)
+}
+
+fn turso_table_name() -> Result<String> {
+    let raw = env::var("TURSO_KV_TABLE")
+        .unwrap_or_else(|_| "newspenguin_rss_bot_storage".to_string());
+    let name = raw.trim();
+    let name = if name.is_empty() {
+        "newspenguin_rss_bot_storage"
+    } else {
+        name
+    };
+    if !name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err(anyhow::anyhow!("Invalid TURSO_KV_TABLE: {}", name));
+    }
+    Ok(name.to_string())
+}
+
+fn turso_config() -> Result<(String, String, String)> {
+    let url_raw = env::var("TURSO_DATABASE_URL")
+        .map_err(|_| anyhow::anyhow!("TURSO_DATABASE_URL not set"))?;
+    let mut url = url_raw.trim().to_string();
+    if url.starts_with("libsql://") {
+        url = url.replace("libsql://", "https://");
+    }
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        url = format!("https://{}", url);
+    }
+    let token = env::var("TURSO_AUTH_TOKEN")
+        .map_err(|_| anyhow::anyhow!("TURSO_AUTH_TOKEN not set"))?;
+    let token = token.trim().to_string();
+    if token.is_empty() {
+        return Err(anyhow::anyhow!("TURSO_AUTH_TOKEN is empty"));
+    }
+    Ok((url, token, turso_table_name()?))
+}
+
+pub fn ensure_configured() -> Result<()> {
+    if use_turso() {
+        turso_config().map(|_| ())
+    } else {
+        rpc_config().map(|_| ())
+    }
+}
+
+pub async fn init() -> Result<()> {
+    if use_turso() {
+        let (_, _, table) = turso_config()?;
+        execute_sql(
+            &format!(
+                "CREATE TABLE IF NOT EXISTS {} (key TEXT PRIMARY KEY, value TEXT, \
+                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP, \
+                 updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)",
+                table
+            ),
+            vec![],
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn execute_sql(sql: &str, args: Vec<Value>) -> Result<Value> {
+    let (url, token, _) = turso_config()?;
+
+    let pipeline = json!({
+        "requests": [
+            {"type": "execute", "stmt": {"sql": sql, "args": args}},
+            {"type": "close"}
+        ]
+    });
+    let body = serde_json::to_vec(&pipeline)?;
+    let headers = vec![
+        (
+            "Authorization".to_string(),
+            format!("Bearer {}", token).into_bytes(),
+        ),
+        (
+            "Content-Type".to_string(),
+            "application/json".to_string().into_bytes(),
+        ),
+    ];
+
+    let full_url = format!("{}/v2/pipeline", url.trim_end_matches('/'));
+    let resp_body = http_request(
+        bindings::http::types::Method::Post,
+        &full_url,
+        headers,
+        Some(body),
+    )
+    .await?;
+
+    let resp: Value = serde_json::from_slice(&resp_body)?;
+    let result = resp
+        .get("results")
+        .and_then(|r| r.get(0))
+        .ok_or_else(|| {
+            anyhow::anyhow!("No results in pipeline response from {}", full_url)
+        })?;
+    if let Some(error) = result.get("error") {
+        return Err(anyhow::anyhow!(
+            "Turso error at {}: {}",
+            full_url,
+            error
+        ));
+    }
+    let response = result.get("response").ok_or_else(|| {
+        anyhow::anyhow!("No response in pipeline result from {}", full_url)
+    })?;
+    Ok(response.clone())
+}
+
+fn cell_value(cell: &Value) -> Option<String> {
+    match cell {
+        Value::String(s) => Some(s.clone()),
+        Value::Object(_) => match cell.get("value") {
+            Some(Value::String(s)) => Some(s.clone()),
+            Some(Value::Null) | None => None,
+            Some(v) => Some(v.to_string()),
+        },
+        Value::Null => None,
+        v => Some(v.to_string()),
+    }
+}
+
+async fn call_rpc(
+    method: &str,
+    params: serde_json::Value,
+) -> Result<serde_json::Value> {
+    let (endpoint, token, app_id) = rpc_config()?;
 
     let mut rpc_params = params;
     if let Some(obj) = rpc_params.as_object_mut() {
@@ -77,43 +212,43 @@ async fn call_rpc(
         .ok_or_else(|| anyhow::anyhow!("Missing result in JSON-RPC response"))
 }
 
-const LOCAL_STORAGE_FILE: &str = "storage.json";
-
-fn load_local_storage() -> HashMap<String, String> {
-    if let Ok(content) = fs::read_to_string(LOCAL_STORAGE_FILE) {
-        if let Ok(storage) =
-            serde_json::from_str::<HashMap<String, String>>(&content)
-        {
-            return storage;
-        }
-    }
-    HashMap::new()
-}
-
-fn save_local_storage(storage: &HashMap<String, String>) -> Result<()> {
-    let content = serde_json::to_string_pretty(storage)?;
-    fs::write(LOCAL_STORAGE_FILE, content)?;
-    Ok(())
-}
-
 pub async fn get_kv(_app_id: i64, key: &str) -> Result<Option<String>> {
-    if env::var("RPC_ENDPOINT").is_err() {
-        let storage = load_local_storage();
-        return Ok(storage.get(key).cloned());
+    if use_turso() {
+        let (_, _, table) = turso_config()?;
+        let resp = execute_sql(
+            &format!("SELECT value FROM {} WHERE key = ?", table),
+            vec![json!({"type": "text", "value": key})],
+        )
+        .await?;
+        return Ok(resp
+            .pointer("/result/rows/0/0")
+            .and_then(cell_value));
     }
 
     let resp = call_rpc("get_kv", json!({ "key": key })).await?;
     match resp {
-        serde_json::Value::String(s) => Ok(Some(s)),
+        Value::String(s) => Ok(Some(s)),
         _ => Ok(None),
     }
 }
 
 pub async fn set_kv(_app_id: i64, key: &str, value: &str) -> Result<()> {
-    if env::var("RPC_ENDPOINT").is_err() {
-        let mut storage = load_local_storage();
-        storage.insert(key.to_string(), value.to_string());
-        return save_local_storage(&storage);
+    if use_turso() {
+        let (_, _, table) = turso_config()?;
+        execute_sql(
+            &format!(
+                "INSERT INTO {} (key, value) VALUES (?, ?) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+                 updated_at = CURRENT_TIMESTAMP",
+                table
+            ),
+            vec![
+                json!({"type": "text", "value": key}),
+                json!({"type": "text", "value": value}),
+            ],
+        )
+        .await?;
+        return Ok(());
     }
 
     call_rpc("set_kv", json!({ "key": key, "value": value })).await?;
@@ -121,24 +256,47 @@ pub async fn set_kv(_app_id: i64, key: &str, value: &str) -> Result<()> {
 }
 
 pub async fn delete_kv(_app_id: i64, key: &str) -> Result<()> {
-    if env::var("RPC_ENDPOINT").is_err() {
-        let mut storage = load_local_storage();
-        storage.remove(key);
-        return save_local_storage(&storage);
+    if use_turso() {
+        let (_, _, table) = turso_config()?;
+        execute_sql(
+            &format!("DELETE FROM {} WHERE key = ?", table),
+            vec![json!({"type": "text", "value": key})],
+        )
+        .await?;
+        return Ok(());
     }
 
-    call_rpc("set_kv", json!({ "key": key, "value": serde_json::Value::Null })).await?;
+    call_rpc("set_kv", json!({ "key": key, "value": Value::Null })).await?;
     Ok(())
 }
 
 pub async fn list_kv(_app_id: i64) -> Result<HashMap<String, String>> {
-    if env::var("RPC_ENDPOINT").is_err() {
-        return Ok(load_local_storage());
+    if use_turso() {
+        let (_, _, table) = turso_config()?;
+        let resp =
+            execute_sql(&format!("SELECT key, value FROM {}", table), vec![])
+                .await?;
+        let mut res = HashMap::new();
+        if let Some(rows) =
+            resp.pointer("/result/rows").and_then(|r| r.as_array())
+        {
+            for row in rows {
+                if let Some(cols) = row.as_array() {
+                    if let (Some(k), Some(v)) = (
+                        cols.first().and_then(cell_value),
+                        cols.get(1).and_then(cell_value),
+                    ) {
+                        res.insert(k, v);
+                    }
+                }
+            }
+        }
+        return Ok(res);
     }
 
-    let resp = call_rpc("get_kv", json!({ "key": serde_json::Value::Null })).await?;
+    let resp = call_rpc("get_kv", json!({ "key": Value::Null })).await?;
     match resp {
-        serde_json::Value::Object(map) => {
+        Value::Object(map) => {
             let mut res = HashMap::new();
             for (k, v) in map {
                 if let Some(s) = v.as_str() {

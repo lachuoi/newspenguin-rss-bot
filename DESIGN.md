@@ -16,18 +16,28 @@ The bot is built as a **WASI Preview 2** component. This ensures:
 
 ### Core Modules
 - `main.rs`: Orchestrates the RSS fetching, parsing, and posting logic.
-- `db.rs`: Handles persistence via La Chuoi JSON-RPC or local fallback.
+- `db.rs`: Handles persistence via Turso/libSQL HTTP pipeline or La Chuoi JSON-RPC.
 - `wasi_http.rs`: Provides a low-level wrapper around WASI 0.2 HTTP types.
 
 ## Persistence Model
 
-### La Chuoi KV Store
-The bot uses a persistent Key-Value store provided by the La Chuoi runtime for state management.
+### Backends
+The bot does not read or write local files. It uses one of two centralized
+Key-Value backends, selected at runtime:
+
+- **Turso/libSQL** (preferred when `TURSO_DATABASE_URL` is set): the bot calls
+  the Turso HTTP pipeline endpoint (`/v2/pipeline`) directly. This works from
+  any machine with network access, inside or outside of La Chuoi.
+- **La Chuoi KV Store** (default when `TURSO_DATABASE_URL` is unset): provided
+  by the La Chuoi runtime through its JSON-RPC endpoint.
+
+Both backends expose the same flat key/value schema described below.
 
 #### Storage Schema
-The bot stores a flat key/value mapping in the La Chuoi KV store, scoped per
-task (`task_id`). Each posted article gets its own unique key, so no reliance
-on duplicate-key semantics is required.
+The bot stores a flat key/value mapping. In the La Chuoi backend entries are
+scoped per task (`task_id`); in the Turso backend they live in the table named
+by `TURSO_KV_TABLE`. Each posted article gets its own unique key, so no
+reliance on duplicate-key semantics is required.
 
 #### 1. Last Processed Timestamp
 - **Key**: `newspenguin-rss.last_build_date`
@@ -52,9 +62,6 @@ Note that cleanup runs only at the end of a successful run, so a record's
 effective lifetime is "7 days plus however long until the next successful
 run." In dry-run mode, no post records are written and no cleanup occurs.
 
-### Local Fallback
-When running outside of a La Chuoi environment (e.g., local development), the bot falls back to `storage.json`: a flat JSON object mapping each key to a single string value, using the same `link:<URL>` keys described above.
-
 ## Data Flow
 
 1.  **Fetch**: Fetch the RSS feed using `wasi-http`.
@@ -71,11 +78,16 @@ When running outside of a La Chuoi environment (e.g., local development), the bo
 ## Configuration
 
 Configuration is managed via environment variables provided by the host environment or a `.env` file:
-- `RPC_ENDPOINT`: Gateway to the La Chuoi control plane.
+- `APP_ID`: Task ID, supplied by the La Chuoi runtime (required).
+- `LACHUOI_TOKEN`: Ephemeral task token from the runtime (required).
+- `RPC_ENDPOINT`: Gateway to the La Chuoi control plane (required).
+- `TURSO_DATABASE_URL`: Turso/libSQL database URL (optional; selects Turso backend).
+- `TURSO_AUTH_TOKEN`: Turso/libSQL auth token (required when using Turso).
+- `TURSO_KV_TABLE`: Table name for Turso KV storage (default `newspenguin_rss_bot_storage`).
 - `NEWSPENGUIN_MSTD_ACCESS_TOKEN`: Mastodon API authentication.
 - `ENVIRONMENT`: Controls behavior (e.g., `development` disables actual posting).
 
 ## Security Considerations
 
 - **Secrets**: Mastodon tokens and La Chuoi tokens are never logged.
-- **Isolation**: The WASM sandbox prevents the bot from accessing the host's filesystem or internal network beyond what is explicitly allowed.
+- **Isolation**: The bot uses no filesystem access; its state goes through the authenticated KV RPC.

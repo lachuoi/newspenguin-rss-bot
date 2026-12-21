@@ -41,7 +41,12 @@ pub async fn http_request(
     let request = OutgoingRequest::new(request_headers);
     request.set_method(&method).map_err(|_| anyhow::anyhow!("failed to set method"))?;
     request.set_scheme(Some(&scheme)).map_err(|_| anyhow::anyhow!("failed to set scheme"))?;
-    request.set_authority(Some(parsed_url.host_str().unwrap())).map_err(|_| anyhow::anyhow!("failed to set authority"))?;
+    let host = parsed_url.host_str().unwrap();
+    let authority = match parsed_url.port() {
+        Some(port) => format!("{}:{}", host, port),
+        None => host.to_string(),
+    };
+    request.set_authority(Some(&authority)).map_err(|_| anyhow::anyhow!("failed to set authority"))?;
     request.set_path_with_query(Some(&path_with_query)).map_err(|_| anyhow::anyhow!("failed to set path"))?;
 
     if let Some(b) = body {

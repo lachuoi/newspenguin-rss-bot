@@ -24,7 +24,6 @@ clean:
 run flags="":
     @just build $(if echo "{{flags}}" | grep -q "\--release"; then echo "--release"; else echo ""; fi)
     @wasmtime run \
-        --dir . \
         -S http \
         -S cli-exit-with-code=y \
         -S inherit-network=y \
