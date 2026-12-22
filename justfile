@@ -1,3 +1,5 @@
+set dotenv-load
+
 # Default task
 default: help
 
@@ -41,3 +43,16 @@ run-release: (run "--release")
 # Delete Mastodon posts from the last 3 hours
 cleanup-mastodon:
     @./delete_recent_posts.sh
+
+# Export the Turso KV table to storage.json (local backup)
+export-storage:
+    @just build
+    @wasmtime run \
+        -S http \
+        -S cli-exit-with-code=y \
+        -S inherit-network=y \
+        -S allow-ip-name-lookup=y \
+        -S inherit-env=y \
+        --dir=. \
+        ./target/wasm32-wasip2/debug/newspenguin-rss-bot.wasm \
+        --export-storage

@@ -307,8 +307,36 @@ async fn magic(dry_run: bool) -> Result<()> {
     Ok(())
 }
 
+async fn export_storage(output: &str) -> Result<()> {
+    db::ensure_configured()?;
+    let app_id = env::var("APP_ID")
+        .unwrap_or_else(|_| "0".to_string())
+        .parse::<i64>()
+        .unwrap_or(0);
+    let entries: std::collections::BTreeMap<String, String> =
+        db::list_kv(app_id).await?.into_iter().collect();
+    let mut content = serde_json::to_string_pretty(&entries)?;
+    content.push('\n');
+    let tmp = format!("{}.tmp", output);
+    std::fs::write(&tmp, content)?;
+    std::fs::rename(&tmp, output)?;
+    println!("Wrote {} entries to {}", entries.len(), output);
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().collect();
+
+    if let Some(pos) = args.iter().position(|arg| arg == "--export-storage") {
+        let output = args
+            .get(pos + 1)
+            .filter(|arg| !arg.starts_with("--"))
+            .cloned()
+            .unwrap_or_else(|| "storage.json".to_string());
+        futures::executor::block_on(export_storage(&output))?;
+        return Ok(());
+    }
+
     let dry_run = args.iter().any(|arg| arg == "--dryrun");
 
     if dry_run {

@@ -61,6 +61,16 @@ just run-release
 
 This command enables the necessary WASI features (HTTP, network, environment inheritance).
 
+### Local Backup
+
+To export the current KV table to `storage.json` (a gitignored local backup) using the WASM component:
+
+```bash
+just export-storage
+```
+
+This builds and runs the component with `--export-storage` and a preopened working directory.
+
 ### Environment Behavior
 
 - **Production**: Default behavior. Posts to Mastodon and persists state in the configured KV store (Turso if `TURSO_DATABASE_URL` is set, otherwise La Chuoi KV). The run aborts if the KV store is not reachable, rather than posting without recording.

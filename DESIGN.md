@@ -22,8 +22,8 @@ The bot is built as a **WASI Preview 2** component. This ensures:
 ## Persistence Model
 
 ### Backends
-The bot does not read or write local files. It uses one of two centralized
-Key-Value backends, selected at runtime:
+During normal runs the bot does not read or write local files. It uses one of
+two centralized Key-Value backends, selected at runtime:
 
 - **Turso/libSQL** (preferred when `TURSO_DATABASE_URL` is set): the bot calls
   the Turso HTTP pipeline endpoint (`/v2/pipeline`) directly. This works from
@@ -62,6 +62,12 @@ Note that cleanup runs only at the end of a successful run, so a record's
 effective lifetime is "7 days plus however long until the next successful
 run." In dry-run mode, no post records are written and no cleanup occurs.
 
+#### Local Backup Export
+`just export-storage` runs the WASM component with `--export-storage` (and a
+preopened working directory via `wasmtime --dir=.`) to dump the current KV
+table as a sorted JSON object to `storage.json` in the repository root. This
+file is a gitignored local backup only; the bot never reads it as state.
+
 ## Data Flow
 
 1.  **Fetch**: Fetch the RSS feed using `wasi-http`.
@@ -90,4 +96,4 @@ Configuration is managed via environment variables provided by the host environm
 ## Security Considerations
 
 - **Secrets**: Mastodon tokens and La Chuoi tokens are never logged.
-- **Isolation**: The bot uses no filesystem access; its state goes through the authenticated KV RPC.
+- **Isolation**: Normal runs use no filesystem access; state goes through the authenticated KV. The explicit `--export-storage` backup mode writes only to the preopened directory.
