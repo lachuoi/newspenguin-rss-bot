@@ -6,7 +6,7 @@ A WASI-based bot that monitors the NewsPenguin RSS feed and posts new articles t
 
 - **WASI Component**: Built as a WebAssembly component using `cargo-component` and WASI 0.2.
 - **RSS Monitoring**: Fetches and parses RSS feeds (defaulting to NewsPenguin).
-- **Persistence**: Tracks the last processed article date and posted links in a centralized KV store: either Turso/libSQL (when `TURSO_DATABASE_URL` is set) or the La Chuoi runtime KV store. Each posted article is recorded under its own `link:<URL>` key with a post timestamp, and records older than 7 days are pruned automatically to prevent re-posting recent articles without growing storage unbounded. There is no local-file fallback.
+- **Persistence**: Tracks the last processed article date and posted links in a centralized KV store: either Turso/libSQL (when `TURSO_DATABASE_URL` is set) or the La Chuoi runtime KV store. Each posted article is claimed under its own `link:<URL>` key (atomically on Turso) before posting, so overlapping or interrupted runs do not post duplicates, and records older than 7 days are pruned automatically to prevent re-posting recent articles without growing storage unbounded. There is no local-file fallback.
 - **Mastodon Integration**: Automatically posts new articles to a configured Mastodon account with public visibility.
 
 ## Prerequisites

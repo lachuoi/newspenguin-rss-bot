@@ -159,6 +159,10 @@ async fn showme(
 ) -> Result<()> {
     let now = chrono::Utc::now();
     let twenty_four_hour_ago = now - chrono::Duration::hours(24);
+    // Tolerate small clock skew but never follow far-future dates: a
+    // future-dated item would otherwise bypass the 24-hour window and be
+    // re-posted whenever its `link:` record is pruned.
+    let future_limit = now + chrono::Duration::hours(1);
 
     let saved_date = saved_date_str.as_ref().and_then(|s| parse_date(s));
     println!(
@@ -180,6 +184,15 @@ async fn showme(
 
         // 1. 24-hour limit check
         if let Some(pd) = pub_date {
+            if pd > future_limit {
+                println!(
+                    "Skipping article with future-dated publish time: {} ({})",
+                    i.title.as_deref().unwrap_or(""),
+                    pd.to_rfc3339()
+                );
+                continue;
+            }
+
             if pd < twenty_four_hour_ago {
                 println!(
                     "Skipping article older than 24 hours: {} ({})",
@@ -201,22 +214,31 @@ async fn showme(
             continue;
         }
 
-        // 2. Duplicate check (Key is "posted link", Value is "<url>")
-        match db::check_link_published(app_id, &link).await {
-            Ok(true) => {
-                // Link already posted, skip
-                continue;
-            }
-            Ok(false) => {}
-            Err(e) => {
-                if dry_run {
+        // 2. Duplicate check: claim the link *before* posting so a crash
+        //    mid-run or an overlapping run cannot post it twice. On Turso
+        //    the claim is an atomic INSERT ... ON CONFLICT DO NOTHING.
+        if dry_run {
+            match db::check_link_published(app_id, &link).await {
+                Ok(true) => {
+                    // Link already posted, skip
+                    continue;
+                }
+                Ok(false) => {}
+                Err(e) => {
                     eprintln!(
                         "Warning: Failed to check KV for link {}: {:?}",
                         link, e
                     );
-                } else {
-                    return Err(e);
                 }
+            }
+        } else {
+            match db::try_claim_link(app_id, &link).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    // Link already claimed or posted, skip
+                    continue;
+                }
+                Err(e) => return Err(e),
             }
         }
 
@@ -239,13 +261,21 @@ async fn showme(
             "Posting new article: {} ({})",
             title, pub_date_display
         );
-        toot(msg, dry_run).await?;
-
-        // 3. Save to KV store (key: "posted link", value: "<url>")
-        if !dry_run {
-            if let Err(e) = db::add_posted_link(app_id, &link).await {
-                eprintln!("Warning: Failed to save posted link to DB: {:?}", e);
+        if let Err(e) = toot(msg, dry_run).await {
+            // Release the claim so a failed post can be retried. If the
+            // release itself fails, the article is skipped rather than
+            // duplicated, which is the safe direction for dedup.
+            if !dry_run {
+                if let Err(release_err) =
+                    db::release_posted_link(app_id, &link).await
+                {
+                    eprintln!(
+                        "Warning: Failed to release claim for {}: {:?}",
+                        link, release_err
+                    );
+                }
             }
+            return Err(e);
         }
     }
     Ok(())

@@ -47,10 +47,15 @@ reliance on duplicate-key semantics is required.
 #### 2. Duplicate Detection (Per-Link Keys)
 The bot tracks post history using one key per posted link.
 - **Key**: `link:<URL>` (e.g., `link:https://...`)
-- **Value**: The UTC timestamp (RFC 3339) at which the link was posted.
-- **Logic**: When an article is processed, the bot looks up `link:<URL>`. If a
-  record exists, the article is skipped as a duplicate. Otherwise it is posted
-  and `link:<URL>` is written with the current timestamp.
+- **Value**: The UTC timestamp (RFC 3339) at which the link was claimed.
+- **Logic**: Each link is claimed *before* posting. On Turso the claim is a
+  single `INSERT ... ON CONFLICT(key) DO NOTHING`; if the statement writes no
+  row, the link was already claimed or posted and the article is skipped, so
+  overlapping runs cannot both post the same article. (The La Chuoi KV store
+  has no compare-and-set, so it falls back to check-then-set.) If the post
+  call fails, the claim is released so the next run can retry; if the process
+  crashes between claim and post, the article is skipped rather than
+  duplicated.
 
 #### 3. Duplicate Record Retention
 Posted links are retained for **7 days**. After every successful (non-dry-run)
@@ -61,6 +66,8 @@ once a record is pruned, that URL is no longer treated as a duplicate.
 Note that cleanup runs only at the end of a successful run, so a record's
 effective lifetime is "7 days plus however long until the next successful
 run." In dry-run mode, no post records are written and no cleanup occurs.
+Because an item may only be posted within 24 hours of its publish time, 7
+days is comfortably longer than the window in which a repost is possible.
 
 #### Local Backup Export
 `just export-storage` runs the WASM component with `--export-storage` (and a
@@ -73,11 +80,16 @@ file is a gitignored local backup only; the bot never reads it as state.
 1.  **Fetch**: Fetch the RSS feed using `wasi-http`.
 2.  **Filter**:
     -   Discard articles older than 24 hours.
+    -   Discard articles with a future-dated publish time (beyond a 1-hour
+        clock-skew allowance), so an anomalous date cannot bypass the 24-hour
+        window and cause periodic reposts.
     -   Discard articles older than the `last_build_date`.
-3.  **Check Duplicates**: Look up `link:<URL>` in the KV store for the article link.
-4.  **Post**: If new, post the article to Mastodon using its REST API.
-5.  **Persist**: 
-    -   Write `link:<URL>` with the current UTC timestamp.
+3.  **Claim**: Atomically claim `link:<URL>` in the KV store for the article
+    link; skip the article if the claim is refused.
+4.  **Post**: Post the article to Mastodon using its REST API. If this fails,
+    release the claim so the next run can retry.
+5.  **Persist**:
+    -   `link:<URL>` was written with the claim timestamp before posting.
     -   Update `last_build_date` to the current time.
     -   Prune `link:` records older than 7 days.
 

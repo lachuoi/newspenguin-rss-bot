@@ -170,6 +170,11 @@ fn cell_value(cell: &Value) -> Option<String> {
     }
 }
 
+fn value_as_i64(v: &Value) -> Option<i64> {
+    v.as_i64()
+        .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
+}
+
 async fn call_rpc(
     method: &str,
     params: serde_json::Value,
@@ -315,11 +320,61 @@ pub async fn check_link_published(app_id: i64, link: &str) -> Result<bool> {
     Ok(get_kv(app_id, &key).await?.is_some())
 }
 
-pub async fn add_posted_link(app_id: i64, link: &str) -> Result<()> {
+/// Atomically claim a link *before* posting it.
+///
+/// Returns `true` if this call created the record (the caller owns the post),
+/// or `false` if the link was already claimed or posted.
+///
+/// On Turso the claim is a single `INSERT ... ON CONFLICT DO NOTHING`, so
+/// overlapping runs cannot both claim the same link.
+pub async fn try_claim_link(app_id: i64, link: &str) -> Result<bool> {
     let key = format!("link:{}", link);
     let now = chrono::Utc::now().to_rfc3339();
+
+    if use_turso() {
+        let (_, _, table) = turso_config()?;
+        let resp = execute_sql(
+            &format!(
+                "INSERT INTO {} (key, value) VALUES (?, ?) \
+                 ON CONFLICT(key) DO NOTHING",
+                table
+            ),
+            vec![
+                json!({"type": "text", "value": key}),
+                json!({"type": "text", "value": now}),
+            ],
+        )
+        .await?;
+        let written = resp
+            .pointer("/result/rows_written")
+            .and_then(value_as_i64)
+            .or_else(|| {
+                resp.pointer("/result/affected_row_count")
+                    .and_then(value_as_i64)
+            })
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Missing rows_written in Turso insert response for {}",
+                    key
+                )
+            })?;
+        return Ok(written > 0);
+    }
+
+    // The La Chuoi KV store has no atomic compare-and-set; fall back to a
+    // best-effort check-then-set (single-instance runs are unaffected).
+    if get_kv(app_id, &key).await?.is_some() {
+        return Ok(false);
+    }
     set_kv(app_id, &key, &now).await?;
-    Ok(())
+    Ok(true)
+}
+
+/// Release a claim created by `try_claim_link` (e.g. when posting failed) so
+/// the next run can retry the link.
+pub async fn release_posted_link(app_id: i64, link: &str) -> Result<()> {
+    let key = format!("link:{}", link);
+    delete_kv(app_id, &key).await
 }
 
 pub async fn delete_old_posted_messages(app_id: i64) -> Result<()> {
