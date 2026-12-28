@@ -19,26 +19,20 @@ jobs:
       - name: set the release version (tag)
         run: echo "RELEASE_VERSION=${GITHUB_REF/refs\/tags\//}" >> $GITHUB_ENV
 
-      # rust-toolchain.toml pins the stable channel and wasm32-wasip2 target.
+      # rust-toolchain.toml pins the stable channel and wasm32-wasip3 target.
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         uses: actions-rs/toolchain@v1
         with:
           toolchain: stable
-          target: wasm32-wasip2
+          target: wasm32-wasip3
           default: true
-
-      - name: Install cargo-component
-        uses: baptiste0928/cargo-install@v3
-        with:
-          crate: cargo-component
-          version: "0.21.1"
 
       - name: Install Just
         uses: baptiste0928/cargo-install@v3
         with:
           crate: just
 
-      - name: Build the p2 component (release)
+      - name: Build the p3 component (release)
         run: just package
 
       - name: generate checksums

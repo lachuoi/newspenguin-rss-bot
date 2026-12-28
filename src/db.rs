@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::env;
-use wasi as bindings;
+use wasip3 as bindings;
 
 #[derive(Serialize)]
 struct JsonRpcRequest {

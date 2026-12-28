@@ -12,8 +12,8 @@ mod wasi_http;
 use anyhow::Result;
 use rss::Channel;
 use std::env;
-use wasi as bindings;
 use wasi_http::http_request;
+use wasip3 as bindings;
 
 async fn feed(url: String) -> Result<Channel> {
     let user_agent = env::var("NEWSPENGUIN_USER_AGENT").unwrap_or_else(|_| {
@@ -363,7 +363,7 @@ fn main() -> Result<()> {
             .filter(|arg| !arg.starts_with("--"))
             .cloned()
             .unwrap_or_else(|| "storage.json".to_string());
-        futures::executor::block_on(export_storage(&output))?;
+        wasip3::wit_bindgen::block_on(export_storage(&output))?;
         return Ok(());
     }
 
@@ -375,7 +375,7 @@ fn main() -> Result<()> {
 
     println!("Start checking");
 
-    futures::executor::block_on(async {
+    wasip3::wit_bindgen::block_on(async {
         if let Err(e) = magic(dry_run).await {
             eprintln!("Error: {:?}", e);
         }

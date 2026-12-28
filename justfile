@@ -9,11 +9,11 @@ help:
 
 # Check the project for errors
 check:
-    cargo component check --target wasm32-wasip2
+    cargo check --target wasm32-wasip3
 
 # Build the WebAssembly component
 build flags="":
-    cargo component build --target wasm32-wasip2 {{flags}}
+    cargo build --target wasm32-wasip3 {{flags}}
 
 # Build the component in release mode
 build-release: (build "--release")
@@ -21,7 +21,7 @@ build-release: (build "--release")
 # Build the release component and copy it to dist/
 package: build-release
     @mkdir -p dist
-    @cp target/wasm32-wasip2/release/newspenguin-rss-bot.wasm dist/newspenguin-rss-bot.wasm
+    @cp target/wasm32-wasip3/release/newspenguin-rss-bot.wasm dist/newspenguin-rss-bot.wasm
 
 # Clean the build artifacts
 clean:
@@ -31,12 +31,14 @@ clean:
 run flags="":
     @just build $(if echo "{{flags}}" | grep -q "\--release"; then echo "--release"; else echo ""; fi)
     @wasmtime run \
+        -W component-model-async \
+        -S p3 \
         -S http \
         -S cli-exit-with-code=y \
         -S inherit-network=y \
         -S allow-ip-name-lookup=y \
         -S inherit-env=y \
-        ./target/wasm32-wasip2/$(if echo "{{flags}}" | grep -q "\--release"; then echo "release"; else echo "debug"; fi)/newspenguin-rss-bot.wasm \
+        ./target/wasm32-wasip3/$(if echo "{{flags}}" | grep -q "\--release"; then echo "release"; else echo "debug"; fi)/newspenguin-rss-bot.wasm \
         {{flags}}
 
 
@@ -53,13 +55,15 @@ cleanup-mastodon:
 export-storage:
     @just build
     @wasmtime run \
+        -W component-model-async \
+        -S p3 \
         -S http \
         -S cli-exit-with-code=y \
         -S inherit-network=y \
         -S allow-ip-name-lookup=y \
         -S inherit-env=y \
         --dir=. \
-        ./target/wasm32-wasip2/debug/newspenguin-rss-bot.wasm \
+        ./target/wasm32-wasip3/debug/newspenguin-rss-bot.wasm \
         --export-storage
 
 # Tag and push a release; GitHub Actions builds and uploads the wasm files.

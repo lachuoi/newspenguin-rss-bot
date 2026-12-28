@@ -4,6 +4,7 @@ authors = ["Seungjin Kim <seungjin@duck.com>"]
 license = "MIT OR Apache-2.0"
 version = "0.0.1"
 edition = "2021"
+rust-version = "1.100"
 
 [dependencies]
 rss = "2.0"
@@ -15,7 +16,4 @@ anyhow = "1"
 futures = "0.3"
 url = "2.5.4"
 urlencoding = "2"
-wasi = "0.13.1"
-
-[package.metadata.component]
-package = "component:newspenguin-rss-bot"
+wasip3 = "0.12.0"

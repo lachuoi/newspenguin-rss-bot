@@ -160,6 +160,6 @@ This will automatically add the `sha256sum` to your `cron.toml`.
 ## ⚖️ Constraints & Best Practices
 
 - **Sandboxing**: Your plugin cannot access files on the host computer or see other plugins' data.
-- **Networking**: If your plugin is a **WASM Component (Preview 2)**, it has outbound HTTP access enabled. 
+- **Networking**: If your plugin is a **WASM Component (Preview 2+)**, it has outbound HTTP access enabled.
 - **Integrity**: Always use `just update-plugins`. La Chuoi will refuse to run any plugin whose `sha256sum` doesn't match what is in `cron.toml`.
 - **Logs**: Everything you print to `stdout` or `stderr` will appear in the La Chuoi Dashboard. Keep it clean!

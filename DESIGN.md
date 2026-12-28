@@ -4,20 +4,20 @@ This document outlines the architecture, data flow, and persistence strategy of 
 
 ## Overview
 
-The NewsPenguin RSS Bot is a lightweight WebAssembly (WASI) component designed to monitor the NewsPenguin RSS feed and post new articles to Mastodon. It is optimized for the La Chuoi distributed runtime.
+The NewsPenguin RSS Bot is a lightweight WebAssembly (WASI 0.3) component designed to monitor the NewsPenguin RSS feed and post new articles to Mastodon. It is optimized for the La Chuoi distributed runtime.
 
 ## Architecture
 
 ### WASI Component Model
-The bot is built as a **WASI Preview 2** component. This ensures:
-- **Portability**: Runs on any WASI-compliant runtime (Wasmtime, La Chuoi).
+The bot is built as a **WASI 0.3 (Preview 3)** component targeting `wasm32-wasip3`. This ensures:
+- **Portability**: Runs on any WASI 0.3-compliant runtime (Wasmtime, La Chuoi).
 - **Security**: Strict capability-based security (network and environment access must be explicitly granted).
-- **Efficiency**: Low cold-start latency and minimal resource footprint.
+- **Efficiency**: Low cold-start latency, minimal resource footprint, and native component-model async HTTP.
 
 ### Core Modules
 - `main.rs`: Orchestrates the RSS fetching, parsing, and posting logic.
 - `db.rs`: Handles persistence via Turso/libSQL HTTP pipeline or La Chuoi JSON-RPC.
-- `wasi_http.rs`: Provides a low-level wrapper around WASI 0.2 HTTP types.
+- `wasi_http.rs`: Provides an async wrapper around WASI 0.3 HTTP types.
 
 ## Persistence Model
 

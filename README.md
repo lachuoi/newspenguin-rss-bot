@@ -4,16 +4,15 @@ A WASI-based bot that monitors the NewsPenguin RSS feed and posts new articles t
 
 ## Features
 
-- **WASI Component**: Built as a WebAssembly component using `cargo-component` and WASI 0.2.
+- **WASI 0.3 Component**: Built as a WebAssembly component for Rust's native `wasm32-wasip3` target, using component-model async HTTP.
 - **RSS Monitoring**: Fetches and parses RSS feeds (defaulting to NewsPenguin).
 - **Persistence**: Tracks the last processed article date and posted links in a centralized KV store: either Turso/libSQL (when `TURSO_DATABASE_URL` is set) or the La Chuoi runtime KV store. Each posted article is claimed under its own `link:<URL>` key (atomically on Turso) before posting, so overlapping or interrupted runs do not post duplicates, and records older than 7 days are pruned automatically to prevent re-posting recent articles without growing storage unbounded. There is no local-file fallback.
 - **Mastodon Integration**: Automatically posts new articles to a configured Mastodon account with public visibility.
 
 ## Prerequisites
 
-- [Rust](https://www.rust-lang.org/tools/install) (latest stable)
-- [cargo-component](https://github.com/bytecodealliance/cargo-component)
-- [wasmtime](https://wasmtime.dev/) (to run the component)
+- [Rust](https://www.rust-lang.org/tools/install) 1.100 or newer, with the `wasm32-wasip3` target (`rustup target add wasm32-wasip3`)
+- [wasmtime](https://wasmtime.dev/) with WASI 0.3.2 support (verified with 52.0.0) to run the component
 - [just](https://github.com/casey/just) (optional, for running tasks)
 
 ## Configuration
@@ -43,10 +42,10 @@ To build the WebAssembly component:
 just build
 ```
 
-Or using `cargo-component` directly:
+Or using Cargo directly:
 
 ```bash
-cargo component build --target wasm32-wasip2
+cargo build --target wasm32-wasip3
 ```
 
 ### Releasing
@@ -59,7 +58,7 @@ just release 0.0.1
 
 This creates and pushes an annotated `v0.0.1` tag. The GitHub Actions
 release workflow then builds `dist/newspenguin-rss-bot.wasm` (release
-`wasm32-wasip2` component), generates `checksums-v0.0.1.txt`, and uploads
+`wasm32-wasip3` component), generates `checksums-v0.0.1.txt`, and uploads
 both to the release.
 
 To stage the release artifact locally without publishing:
@@ -78,7 +77,7 @@ just run
 just run-release
 ```
 
-This command enables the necessary WASI features (HTTP, network, environment inheritance).
+This command enables the necessary WASI 0.3 features (component-model async, HTTP, network, environment inheritance).
 
 ### Local Backup
 
@@ -99,7 +98,7 @@ Use `--dryrun` for local testing without a La Chuoi runtime; it skips Mastodon p
 
 ### Deployment
 
-The project includes a `Dockerfile` to build the `.wasm` component in a containerized environment.
+The project includes a `Containerfile` to build the `.wasm` component in a containerized environment.
 
 ## Links
 
