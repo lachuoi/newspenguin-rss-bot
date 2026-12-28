@@ -23,6 +23,13 @@ package: build-release
     @mkdir -p dist
     @cp target/wasm32-wasip3/release/newspenguin-rss-bot.wasm dist/newspenguin-rss-bot.wasm
 
+# The .cwasm output is host- and Wasmtime-version-specific; regenerate it
+# after upgrading Wasmtime or moving to another CPU.
+#
+# Precompile the release component into a Wasmtime `.cwasm` artifact.
+cwasm: package
+    @wasmtime compile -S p3 -o dist/newspenguin-rss-bot.cwasm dist/newspenguin-rss-bot.wasm
+
 # Clean the build artifacts
 clean:
     cargo clean
@@ -47,6 +54,18 @@ run flags="":
 # Run the project in release mode
 run-release: (run "--release")
 
+# Run the precompiled release component (must match the local Wasmtime version)
+run-cwasm: cwasm
+    @wasmtime run --allow-precompiled \
+        -W component-model-async \
+        -S p3 \
+        -S http \
+        -S cli-exit-with-code=y \
+        -S inherit-network=y \
+        -S allow-ip-name-lookup=y \
+        -S inherit-env=y \
+        dist/newspenguin-rss-bot.cwasm
+
 # Delete Mastodon posts from the last 3 hours
 cleanup-mastodon:
     @./delete_recent_posts.sh
@@ -66,7 +85,7 @@ export-storage:
         ./target/wasm32-wasip3/debug/newspenguin-rss-bot.wasm \
         --export-storage
 
-# Tag and push a release; GitHub Actions builds and uploads the wasm files.
+# Tag and push a release; GitHub Actions builds and uploads the wasm + cwasm files.
 # Usage: just release 0.0.1
 release version:
     #!/usr/bin/env bash

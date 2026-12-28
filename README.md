@@ -12,7 +12,7 @@ A WASI-based bot that monitors the NewsPenguin RSS feed and posts new articles t
 ## Prerequisites
 
 - [Rust](https://www.rust-lang.org/tools/install) 1.100 or newer, with the `wasm32-wasip3` target (`rustup target add wasm32-wasip3`)
-- [wasmtime](https://wasmtime.dev/) with WASI 0.3.2 support (verified with 52.0.0) to run the component
+- [wasmtime](https://wasmtime.dev/) with WASI 0.3.2 support (verified with 52.0.1) to run the component
 - [just](https://github.com/casey/just) (optional, for running tasks)
 
 ## Configuration
@@ -58,14 +58,29 @@ just release 0.0.1
 
 This creates and pushes an annotated `v0.0.1` tag. The GitHub Actions
 release workflow then builds `dist/newspenguin-rss-bot.wasm` (release
-`wasm32-wasip3` component), generates `checksums-v0.0.1.txt`, and uploads
-both to the release.
+`wasm32-wasip3` component), precompiles it to
+`dist/newspenguin-rss-bot.cwasm`, generates `checksums-v0.0.1.txt`, and
+uploads all three to the release.
 
 To stage the release artifact locally without publishing:
 
 ```bash
 just package
 ```
+
+To also precompile it into a Wasmtime `.cwasm` artifact locally:
+
+```bash
+just cwasm
+```
+
+The `.cwasm` file is not portable: Wasmtime precompiled artifacts are tied to
+the exact Wasmtime version and host architecture/CPU features used to build
+them. Regenerate it on the deployment machine after upgrading Wasmtime;
+running a mismatched `.cwasm` fails with an incompatible-artifact error.
+Release `.cwasm` assets are precompiled on x86_64 Linux with Wasmtime
+`52.0.1`; run them with that exact Wasmtime version, or rebuild locally with
+`just cwasm`.
 
 ### Running
 
@@ -78,6 +93,13 @@ just run-release
 ```
 
 This command enables the necessary WASI 0.3 features (component-model async, HTTP, network, environment inheritance).
+
+To run the precompiled release component (must match the local Wasmtime
+version):
+
+```bash
+just run-cwasm
+```
 
 ### Local Backup
 
