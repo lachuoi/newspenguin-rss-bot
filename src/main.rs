@@ -17,7 +17,7 @@ use wasi_http::http_request;
 
 async fn feed(url: String) -> Result<Channel> {
     let user_agent = env::var("NEWSPENGUIN_USER_AGENT").unwrap_or_else(|_| {
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0".to_string()
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0     Safari/537.36".to_string()
     });
 
     let headers = vec![
