@@ -18,6 +18,11 @@ build flags="":
 # Build the component in release mode
 build-release: (build "--release")
 
+# Build the release component and copy it to dist/
+package: build-release
+    @mkdir -p dist
+    @cp target/wasm32-wasip2/release/newspenguin-rss-bot.wasm dist/newspenguin-rss-bot.wasm
+
 # Clean the build artifacts
 clean:
     cargo clean
@@ -56,3 +61,32 @@ export-storage:
         --dir=. \
         ./target/wasm32-wasip2/debug/newspenguin-rss-bot.wasm \
         --export-storage
+
+# Tag and push a release; GitHub Actions builds and uploads the wasm files.
+# Usage: just release 0.0.1
+release version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    raw={{ quote(version) }}
+    version="${raw#v}"
+    if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+      echo "error: expected a version like 0.0.1, got: ${raw}" >&2
+      exit 1
+    fi
+    tag="v${version}"
+
+    if [[ -n "$(git status --porcelain)" ]]; then
+      echo "error: working tree is dirty; commit changes first" >&2
+      exit 1
+    fi
+
+    if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+      echo "error: tag ${tag} already exists" >&2
+      exit 1
+    fi
+
+    git tag -a "$tag" -m "$tag"
+    git push origin "$tag"
+    echo "Pushed ${tag}. GitHub Actions will publish the release:"
+    echo "  https://github.com/lachuoi/newspenguin-rss-bot/releases/tag/${tag}"

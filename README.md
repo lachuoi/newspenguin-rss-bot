@@ -49,6 +49,25 @@ Or using `cargo-component` directly:
 cargo component build --target wasm32-wasip2
 ```
 
+### Releasing
+
+To tag and publish a release to GitHub Releases:
+
+```bash
+just release 0.0.1
+```
+
+This creates and pushes an annotated `v0.0.1` tag. The GitHub Actions
+release workflow then builds `dist/newspenguin-rss-bot.wasm` (release
+`wasm32-wasip2` component), generates `checksums-v0.0.1.txt`, and uploads
+both to the release.
+
+To stage the release artifact locally without publishing:
+
+```bash
+just package
+```
+
 ### Running
 
 To run the bot locally using `wasmtime` (ensure environment variables are exported):
